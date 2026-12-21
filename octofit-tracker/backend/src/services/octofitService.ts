@@ -105,7 +105,32 @@ export async function suggestWorkouts(userEmail: string) {
   if (!user) {
     throw httpError(404, 'User not found');
   }
-  return Workout.find().limit(1).lean();
+
+  const [recentActivity, workouts] = await Promise.all([
+    Activity.findOne({ user: user._id }).sort({ occurredAt: -1 }).lean(),
+    Workout.find().lean(),
+  ]);
+  const activityType = recentActivity?.type.trim().toLowerCase();
+  const recentFocus = activityType
+    ? ({ run: 'endurance', walk: 'endurance', cycle: 'endurance', strength: 'strength' }[activityType] ?? activityType)
+    : undefined;
+  const availableFocuses = new Set(workouts.map(({ focus }) => focus.toLowerCase()));
+  const preferredFocus = [user.fitnessGoal, recentFocus].find((focus) => focus && availableFocuses.has(focus.toLowerCase()));
+  if (!preferredFocus) {
+    return [];
+  }
+
+  const goalMatches = user.fitnessGoal.toLowerCase() === preferredFocus.toLowerCase();
+  const activityMatches = recentFocus?.toLowerCase() === preferredFocus.toLowerCase();
+  const reason = goalMatches && activityMatches
+    ? `Recommended for your ${user.fitnessGoal} goal and recent ${recentActivity?.type} activity.`
+    : goalMatches
+      ? `Recommended to support your ${user.fitnessGoal} goal.`
+      : `Recommended based on your recent ${recentActivity?.type} activity.`;
+
+  return workouts
+    .filter(({ focus }) => focus.toLowerCase() === preferredFocus.toLowerCase())
+    .map((workout) => ({ ...workout, reason }));
 }
 
 export { User };
